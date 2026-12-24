@@ -2,70 +2,77 @@
 import { useState } from 'react';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-type Business = { id: string; name: string; category_id: string; verification_status: string; suspended: boolean };
 let client: SupabaseClient;
-const db = () => client ??= createClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://oqmdnmmsnzocaegconvh.supabase.co', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? 'sb_publishable_S9MgryAktSa7Bfj8CGkK8A_moSEksdu');
+const db = () => client ??= createClient('https://oqmdnmmsnzocaegconvh.supabase.co', 'sb_publishable_S9MgryAktSa7Bfj8CGkK8A_moSEksdu');
+const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings'];
+type Row = Record<string, any>;
 
 export default function Page() {
-  const [rows, setRows] = useState<Business[] | null>(null);
-  const [error, setError] = useState('');
-  const [live, setLive] = useState<Record<string, string>>({});
-  const [filter, setFilter] = useState('ALL');
+  const [data, setData] = useState<{ stats: Row; shops: Row[]; cats: Row[]; reports: Row[]; bookings: Row[] }>();
+  const [tab, setTab] = useState(0);
   const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
 
   async function load() {
-    const { data, error } = await db().from('businesses').select('id,name,category_id,verification_status,suspended').order('name').limit(1000);
-    if (error) return setError(error.message);
-    const a = await db().from('availability').select('business_id,status,expires_at');
-    if (a.error) return setError(a.error.message);
-    setLive(Object.fromEntries(a.data.map(x => [x.business_id, new Date(x.expires_at) > new Date() ? x.status : 'UNCONFIRMED'])));
-    setError('');
-    setRows(data);
+    const s = db();
+    const all = await Promise.all([
+      s.rpc('admin_stats'),
+      s.from('businesses').select('id,name,category_id,phone,verification_status,suspended,availability(status,expires_at)').order('name').limit(1000),
+      s.from('categories').select('*').order('id'),
+      s.from('reports').select('id,created_at,resolved,businesses(name)').order('created_at', { ascending: false }).limit(200),
+      s.from('bookings').select('id,status,requested_for,customer_phone,businesses(name)').order('created_at', { ascending: false }).limit(200),
+    ]);
+    const failed = all.find(r => r.error);
+    if (failed) return setError(failed.error!.message);
+    const [stats, shops, cats, reports, bookings] = all.map(r => r.data as any);
+    setError(''); setData({ stats, shops, cats, reports, bookings });
+  }
+  async function act(job: PromiseLike<{ error: { message: string } | null }>) {
+    const { error } = await job;
+    if (error) setError(error.message); else await load();
   }
   async function signIn(f: FormData) {
-    setError('');
-    const { error } = await db().auth.signInWithPassword({ email: String(f.get('email')), password: String(f.get('password')) });
-    if (error) setError(error.message); else await load();
+    await act(db().auth.signInWithPassword({ email: String(f.get('email')), password: String(f.get('password')) }));
   }
-  async function set(b: Business, status: string, suspended: boolean) {
-    const { error } = await db().rpc('admin_set_business', { b: b.id, new_status: status, is_suspended: suspended });
-    if (error) setError(error.message); else await load();
-  }
-  const status = (b: Business) => live[b.id] ?? 'UNCONFIRMED';
-  const tests: Record<string, (b: Business) => boolean> = {
-    ALL: () => true,
-    PENDING: b => b.verification_status === 'PENDING',
-    VERIFIED: b => b.verification_status === 'VERIFIED',
-    SUSPENDED: b => b.suspended,
-    'AVAILABLE NOW': b => status(b) === 'AVAILABLE' && b.verification_status === 'VERIFIED' && !b.suspended,
+  const alert = error && <p role="alert" className="error">{error}</p>;
+  if (!data) return <main className="card login"><h1>Admin sign in</h1>{alert}
+    <form action={signIn}><input name="email" type="email" placeholder="Email" required /><input name="password" type="password" placeholder="Password" required /><button className="primary">Sign in</button></form></main>;
+
+  const match = (name?: string) => (name ?? '').toLowerCase().includes(query.toLowerCase());
+  const live = (b: Row) => { const a = [b.availability].flat()[0]; return a && new Date(a.expires_at) > new Date() ? a.status : 'UNCONFIRMED'; };
+  const set = (b: Row, status: string, suspended: boolean) => {
+    if (confirm(`Change ${b.name}?`)) act(db().rpc('admin_set_business', { b: b.id, new_status: status, is_suspended: suspended }));
   };
-  const card = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 16 };
+  const addCategory = (f: FormData) => act(db().from('categories').upsert({ ...Object.fromEntries(['id', 'name_en', 'name_ar', 'name_hi', 'name_ur'].map(k => [k, String(f.get(k)).trim()])), expiry_minutes: Number(f.get('expiry_minutes')) }));
 
-  function Dashboard() {
-    const shown = rows!.filter(b => tests[filter](b) && b.name.toLowerCase().includes(query.toLowerCase()));
-    return <>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
-        {Object.entries(tests).map(([k, t]) => <button key={k} onClick={() => setFilter(k)}
-          style={{ ...card, cursor: 'pointer', borderColor: filter === k ? '#16A34A' : '#e2e8f0' }}>
-          <b style={{ fontSize: 28 }}>{rows!.filter(t).length}</b><br />{k}</button>)}
-      </div>
-      <p><button onClick={load}>Refresh</button></p>
-      {shown.length === 0 && <p>No businesses match.</p>}
-      {shown.map(b => <div key={b.id} style={{ ...card, marginBottom: 8 }}>
-        <b>{b.name}</b> · {b.category_id} · {b.verification_status}{b.suspended && ' · SUSPENDED'} · Live: {status(b)}<br />
-        <button onClick={() => set(b, 'VERIFIED', b.suspended)}>Approve</button>{' '}
-        <button onClick={() => set(b, 'REJECTED', b.suspended)}>Reject</button>{' '}
-        <button onClick={() => set(b, b.verification_status, !b.suspended)}>{b.suspended ? 'Restore' : 'Suspend'}</button>
-      </div>)}
-    </>;
-  }
-
-  return <main>
-    <h1>NOWHERE Admin</h1>
-    {rows && <input aria-label="Search" placeholder="Search business name" value={query} onChange={e => setQuery(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 12 }} />}
-    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-    {!rows ? <form action={signIn}>
-      <input name="email" type="email" placeholder="Email" required /> <input name="password" type="password" placeholder="Password" required /> <button>Sign in</button>
-    </form> : Dashboard()}
-  </main>;
+  return <div className="console">
+    <nav>{tabs.map((t, i) => <button key={t} className={tab === i ? 'primary' : ''} onClick={() => setTab(i)}>{t}</button>)}
+      <button onClick={load}>↻ Refresh</button>
+      <button onClick={async () => { await db().auth.signOut(); setData(undefined); }}>Sign out</button></nav>
+    <main>{alert}<h1>{tabs[tab]}</h1>
+      {tab === 0 && <div className="grid">{Object.entries(data.stats).map(([k, v]) => <div className="card stat" key={k}><b>{String(v)}</b>{k}</div>)}</div>}
+      {(tab === 1 || tab === 3 || tab === 4) && <input placeholder="Search by business name" value={query} onChange={e => setQuery(e.target.value)} />}
+      {tab === 1 && data.shops.filter(b => match(b.name)).map(b => <div className="card row" key={b.id}>
+        <div><b>{b.name}</b><small>{b.category_id} · {b.phone ?? 'no phone'}</small></div>
+        <span className={'tag ' + b.verification_status}>{b.suspended ? 'SUSPENDED' : b.verification_status}</span><span className={'tag ' + live(b)}>{live(b)}</span>
+        <div>{b.verification_status !== 'VERIFIED' && <button onClick={() => set(b, 'VERIFIED', b.suspended)}>Approve</button>}
+          {b.verification_status !== 'REJECTED' && <button onClick={() => set(b, 'REJECTED', b.suspended)}>Reject</button>}
+          <button className="danger" onClick={() => set(b, b.verification_status, !b.suspended)}>{b.suspended ? 'Restore' : 'Suspend'}</button></div></div>)}
+      {tab === 2 && <>
+        <form className="card" action={addCategory}><h3>Add or update a category</h3>
+          <input name="id" placeholder="Short code, e.g. pets" pattern="[a-z0-9_]{2,30}" required />
+          <input name="name_en" placeholder="English name" required /><input name="name_ar" placeholder="Arabic name" dir="rtl" required />
+          <input name="name_hi" placeholder="Hindi name" required /><input name="name_ur" placeholder="Urdu name" dir="rtl" required />
+          <label>Status expires after (minutes) <input name="expiry_minutes" type="number" min="5" max="1440" defaultValue="30" required /></label>
+          <button className="primary">Save category</button></form>
+        {data.cats.map(c => <div className="card row" key={c.id}><div><b>{c.name_en}</b><small>{c.id} · {c.name_ar} · {c.name_hi} · {c.name_ur}</small></div>
+          <span className="tag">{c.expiry_minutes} min</span>
+          <button className="danger" onClick={() => confirm(`Delete ${c.name_en}?`) && act(db().from('categories').delete().eq('id', c.id))}>Delete</button></div>)}</>}
+      {tab === 3 && data.reports.filter(r => match(r.businesses?.name)).map(r => <div className="card row" key={r.id}>
+        <div><b>{r.businesses?.name}</b><small>Reported not open · {new Date(r.created_at).toLocaleString()}</small></div>
+        {r.resolved ? <span className="tag VERIFIED">Resolved</span> : <button onClick={() => act(db().from('reports').update({ resolved: true }).eq('id', r.id))}>Mark resolved</button>}</div>)}
+      {tab === 4 && data.bookings.filter(b => match(b.businesses?.name)).map(b => <div className="card row" key={b.id}>
+        <div><b>{b.businesses?.name}</b><small>{b.customer_phone ?? 'no phone'} · {new Date(b.requested_for).toLocaleString()}</small></div><span className="tag">{b.status}</span></div>)}
+      {((tab === 3 && !data.reports.length) || (tab === 4 && !data.bookings.length)) && <p>Nothing here yet.</p>}
+    </main></div>;
 }
