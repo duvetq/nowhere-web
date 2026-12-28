@@ -9,7 +9,8 @@ export default function Reset() {
   useEffect(() => setClient(createClient('https://oqmdnmmsnzocaegconvh.supabase.co', 'sb_publishable_S9MgryAktSa7Bfj8CGkK8A_moSEksdu')), []);
   async function save(f: FormData) {
     const { error } = await client!.auth.updateUser({ password: String(f.get('password')) });
-    setNote(error ? 'This link is invalid or expired. Ask for a new one in the app.' : 'Password changed. Sign in from the app.');
+    setNote(!error ? 'Password changed. Sign in from the app.'
+      : error.name === 'AuthSessionMissingError' ? 'This link is invalid or expired. Ask for a new one in the app.' : error.message);
   }
   return <main><h1>Choose a new password</h1>
     <form action={save}><input name="password" type="password" minLength={8} required placeholder="New password" /> <button disabled={!client}>Save</button></form>
