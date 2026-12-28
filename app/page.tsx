@@ -22,6 +22,7 @@ export default function Page() {
   const [data, setData] = useState<{ stats: Row; shops: Row[]; cats: Row[]; reports: Row[]; bookings: Row[] }>();
   const [tab, setTab] = useState(0);
   const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<Row | null>(null);
   const [error, setError] = useState('');
 
   async function load() {
@@ -54,7 +55,7 @@ export default function Page() {
   const set = (b: Row, status: string, suspended: boolean) => {
     if (confirm(`Change ${b.name}?`)) act(db().rpc('admin_set_business', { b: b.id, new_status: status, is_suspended: suspended }));
   };
-  const addCategory = (f: FormData) => act(db().from('categories').upsert({ ...Object.fromEntries(['id', 'name_en', 'name_ar', 'name_hi', 'name_ur'].map(k => [k, String(f.get(k)).trim()])), expiry_minutes: Number(f.get('expiry_minutes')) }));
+  const addCategory = (f: FormData) => act(db().from('categories').upsert({ ...Object.fromEntries(['id', 'name_en', 'name_ar', 'name_hi', 'name_ur', 'icon', 'color'].map(k => [k, String(f.get(k)).trim()])), expiry_minutes: Number(f.get('expiry_minutes')) }));
 
   return <div className="console">
     <nav>{tabs.map((t, i) => <button key={t} className={tab === i ? 'primary' : ''} onClick={() => setTab(i)}>{t}</button>)}
@@ -70,14 +71,17 @@ export default function Page() {
           {b.verification_status !== 'REJECTED' && <button onClick={() => set(b, 'REJECTED', b.suspended)}>Reject</button>}
           <button className="danger" onClick={() => set(b, b.verification_status, !b.suspended)}>{b.suspended ? 'Restore' : 'Suspend'}</button></div></div>)}
       {tab === 2 && <>
-        <form className="card" action={addCategory}><h3>Add or update a category</h3>
-          <input name="id" placeholder="Short code, e.g. pets" pattern="[a-z0-9_]{2,30}" required />
-          <input name="name_en" placeholder="English name" required /><input name="name_ar" placeholder="Arabic name" dir="rtl" required />
-          <input name="name_hi" placeholder="Hindi name" required /><input name="name_ur" placeholder="Urdu name" dir="rtl" required />
-          <label>Status expires after (minutes) <input name="expiry_minutes" type="number" min="5" max="1440" defaultValue="30" required /></label>
-          <button className="primary">Save category</button></form>
-        {data.cats.map(c => <div className="card row" key={c.id}><div><b>{c.name_en}</b><small>{c.id} · {c.name_ar} · {c.name_hi} · {c.name_ur}</small></div>
+        <form className="card" action={addCategory} key={editing?.id ?? 'new'}><h3>{editing ? `Edit ${editing.name_en}` : 'Add a category'}</h3>
+          <input name="id" defaultValue={editing?.id} readOnly={!!editing} placeholder="Short code, e.g. pets" pattern="[a-z0-9_]{2,30}" required />
+          <input name="name_en" defaultValue={editing?.name_en} placeholder="English name" required /><input name="name_ar" defaultValue={editing?.name_ar} placeholder="Arabic name" dir="rtl" required />
+          <input name="name_hi" defaultValue={editing?.name_hi} placeholder="Hindi name" required /><input name="name_ur" defaultValue={editing?.name_ur} placeholder="Urdu name" dir="rtl" required />
+          <label>Status expires after (minutes) <input name="expiry_minutes" type="number" min="5" max="1440" defaultValue={editing?.expiry_minutes ?? 30} required /></label>
+          <input name="icon" placeholder="Icon (emoji)" defaultValue={editing?.icon ?? '📍'} maxLength={8} required />
+          <label>Colour <input name="color" type="color" defaultValue={editing?.color ?? '#e0e7ff'} /></label>
+          <button className="primary">Save category</button>{editing && <button type="button" onClick={() => setEditing(null)}>Cancel</button>}</form>
+        {data.cats.map(c => <div className="card row" key={c.id}><div><b>{c.icon} {c.name_en}</b><small>{c.id} · {c.name_ar} · {c.name_hi} · {c.name_ur}</small></div>
           <span className="tag">{c.expiry_minutes} min</span>
+          <button onClick={() => { setEditing(c); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>✏️ Edit</button>
           <button onClick={() => act(db().from('categories').update({ hidden: !c.hidden }).eq('id', c.id))}>{c.hidden ? '🙈 Hidden · Show' : '👁️ Shown · Hide'}</button>
           <button className="danger" onClick={() => confirm(`Delete ${c.name_en}?`) && act(db().from('categories').delete().eq('id', c.id))}>Delete</button></div>)}</>}
       {tab === 3 && data.reports.filter(r => match(r.businesses?.name)).map(r => <div className="card row" key={r.id}>
