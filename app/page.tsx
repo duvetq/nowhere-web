@@ -7,6 +7,17 @@ const db = () => client ??= createClient('https://oqmdnmmsnzocaegconvh.supabase.
 const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings'];
 type Row = Record<string, any>;
 
+function Photos({ id }: { id: string }) {
+  const [urls, setUrls] = useState<string[]>();
+  async function show() {
+    const bucket = db().storage.from('shop-photos');
+    const { data } = await bucket.list(id);
+    setUrls((data ?? []).map(f => bucket.getPublicUrl(`${id}/${f.name}`).data.publicUrl));
+  }
+  if (!urls) return <button onClick={show}>Show photos</button>;
+  return <div>{urls.length === 0 ? 'No photos' : urls.map(u => <a key={u} href={u} target="_blank"><img src={u} alt="Shop photo" width={140} style={{ borderRadius: 12, marginRight: 8 }} /></a>)}</div>;
+}
+
 export default function Page() {
   const [data, setData] = useState<{ stats: Row; shops: Row[]; cats: Row[]; reports: Row[]; bookings: Row[] }>();
   const [tab, setTab] = useState(0);
@@ -17,7 +28,7 @@ export default function Page() {
     const s = db();
     const all = await Promise.all([
       s.rpc('admin_stats'),
-      s.from('businesses').select('id,name,category_id,phone,verification_status,suspended,availability(status,expires_at)').order('name').limit(1000),
+      s.from('businesses').select('id,name,category_id,phone,address,description,verification_status,suspended,availability(status,expires_at),business_private(owner_name,cr_number)').order('name').limit(1000),
       s.from('categories').select('*').order('id'),
       s.from('reports').select('id,created_at,resolved,businesses(name)').order('created_at', { ascending: false }).limit(200),
       s.from('bookings').select('id,status,requested_for,customer_phone,businesses(name)').order('created_at', { ascending: false }).limit(200),
@@ -53,7 +64,7 @@ export default function Page() {
       {tab === 0 && <div className="grid">{Object.entries(data.stats).map(([k, v]) => <div className="card stat" key={k}><b>{String(v)}</b>{k}</div>)}</div>}
       {(tab === 1 || tab === 3 || tab === 4) && <input placeholder="Search by business name" value={query} onChange={e => setQuery(e.target.value)} />}
       {tab === 1 && data.shops.filter(b => match(b.name)).map(b => <div className="card row" key={b.id}>
-        <div><b>{b.name}</b><small>{b.category_id} · {b.phone ?? 'no phone'}</small></div>
+        <div><b>{b.name}</b><small>{b.category_id} · {b.phone ?? 'no phone'}</small><details><summary>View details</summary><small>Owner: {[b.business_private].flat()[0]?.owner_name ?? 'not given'}</small><small>CR number: {[b.business_private].flat()[0]?.cr_number ?? 'not given'}</small><small>Phone: {b.phone ?? 'not given'}</small><small>Address: {b.address ?? 'not given'}</small><small>{b.description}</small><Photos id={b.id} /></details></div>
         <span className={'tag ' + b.verification_status}>{b.suspended ? 'SUSPENDED' : b.verification_status}</span><span className={'tag ' + live(b)}>{live(b)}</span>
         <div>{b.verification_status !== 'VERIFIED' && <button onClick={() => set(b, 'VERIFIED', b.suspended)}>Approve</button>}
           {b.verification_status !== 'REJECTED' && <button onClick={() => set(b, 'REJECTED', b.suspended)}>Reject</button>}
@@ -67,6 +78,7 @@ export default function Page() {
           <button className="primary">Save category</button></form>
         {data.cats.map(c => <div className="card row" key={c.id}><div><b>{c.name_en}</b><small>{c.id} · {c.name_ar} · {c.name_hi} · {c.name_ur}</small></div>
           <span className="tag">{c.expiry_minutes} min</span>
+          <button onClick={() => act(db().from('categories').update({ hidden: !c.hidden }).eq('id', c.id))}>{c.hidden ? '🙈 Hidden · Show' : '👁️ Shown · Hide'}</button>
           <button className="danger" onClick={() => confirm(`Delete ${c.name_en}?`) && act(db().from('categories').delete().eq('id', c.id))}>Delete</button></div>)}</>}
       {tab === 3 && data.reports.filter(r => match(r.businesses?.name)).map(r => <div className="card row" key={r.id}>
         <div><b>{r.businesses?.name}</b><small>Reported not open · {new Date(r.created_at).toLocaleString()}</small></div>
