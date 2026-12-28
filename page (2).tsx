@@ -7,6 +7,17 @@ const db = () => client ??= createClient('https://oqmdnmmsnzocaegconvh.supabase.
 const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings'];
 type Row = Record<string, any>;
 
+function Photos({ id }: { id: string }) {
+  const [urls, setUrls] = useState<string[]>();
+  async function show() {
+    const bucket = db().storage.from('shop-photos');
+    const { data } = await bucket.list(id);
+    setUrls((data ?? []).map(f => bucket.getPublicUrl(`${id}/${f.name}`).data.publicUrl));
+  }
+  if (!urls) return <button onClick={show}>Show photos</button>;
+  return <div>{urls.length === 0 ? 'No photos' : urls.map(u => <a key={u} href={u} target="_blank"><img src={u} alt="Shop photo" width={140} style={{ borderRadius: 12, marginRight: 8 }} /></a>)}</div>;
+}
+
 export default function Page() {
   const [data, setData] = useState<{ stats: Row; shops: Row[]; cats: Row[]; reports: Row[]; bookings: Row[] }>();
   const [tab, setTab] = useState(0);
@@ -53,7 +64,7 @@ export default function Page() {
       {tab === 0 && <div className="grid">{Object.entries(data.stats).map(([k, v]) => <div className="card stat" key={k}><b>{String(v)}</b>{k}</div>)}</div>}
       {(tab === 1 || tab === 3 || tab === 4) && <input placeholder="Search by business name" value={query} onChange={e => setQuery(e.target.value)} />}
       {tab === 1 && data.shops.filter(b => match(b.name)).map(b => <div className="card row" key={b.id}>
-        <div><b>{b.name}</b><small>{b.category_id} · {b.phone ?? 'no phone'}</small><small>{[b.business_private].flat()[0]?.owner_name ?? 'no owner name'} · CR {[b.business_private].flat()[0]?.cr_number ?? 'not given'}</small><small>{b.address}</small><small>{b.description}</small></div>
+        <div><b>{b.name}</b><small>{b.category_id} · {b.phone ?? 'no phone'}</small><details><summary>View details</summary><small>Owner: {[b.business_private].flat()[0]?.owner_name ?? 'not given'}</small><small>CR number: {[b.business_private].flat()[0]?.cr_number ?? 'not given'}</small><small>Phone: {b.phone ?? 'not given'}</small><small>Address: {b.address ?? 'not given'}</small><small>{b.description}</small><Photos id={b.id} /></details></div>
         <span className={'tag ' + b.verification_status}>{b.suspended ? 'SUSPENDED' : b.verification_status}</span><span className={'tag ' + live(b)}>{live(b)}</span>
         <div>{b.verification_status !== 'VERIFIED' && <button onClick={() => set(b, 'VERIFIED', b.suspended)}>Approve</button>}
           {b.verification_status !== 'REJECTED' && <button onClick={() => set(b, 'REJECTED', b.suspended)}>Reject</button>}
