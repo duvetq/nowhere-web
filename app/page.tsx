@@ -1,10 +1,11 @@
 'use client';
 import { useState } from 'react';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { Claims, Import } from './Import';
 
 let client: SupabaseClient;
 const db = () => client ??= createClient('https://oqmdnmmsnzocaegconvh.supabase.co', 'sb_publishable_S9MgryAktSa7Bfj8CGkK8A_moSEksdu');
-const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings'];
+const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings', '📥 Import', '🙋 Claims'];
 type Row = Record<string, any>;
 
 function Photos({ id }: { id: string }) {
@@ -90,5 +91,7 @@ export default function Page() {
       {tab === 4 && data.bookings.filter(b => match(b.businesses?.name)).map(b => <div className="card row" key={b.id}>
         <div><b>{b.businesses?.name}</b><small>{b.customer_phone ?? 'no phone'} · {new Date(b.requested_for).toLocaleString()}</small></div><span className="tag">{b.status}</span></div>)}
       {((tab === 3 && !data.reports.length) || (tab === 4 && !data.bookings.length)) && <p>Nothing here yet.</p>}
+      {tab === 5 && <Import db={db()} done={load} />}
+      {tab === 6 && <Claims db={db()} done={load} />}
     </main></div>;
 }
