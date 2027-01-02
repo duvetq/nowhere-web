@@ -5,7 +5,7 @@ import { Claims, Import } from './Import';
 
 let client: SupabaseClient;
 const db = () => client ??= createClient('https://oqmdnmmsnzocaegconvh.supabase.co', 'sb_publishable_S9MgryAktSa7Bfj8CGkK8A_moSEksdu');
-const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings', '📥 Import', '🙋 Claims'];
+const tabs = ['📊 Overview', '🏪 Businesses', '🗂️ Categories', '🚩 Reports', '📅 Bookings', '📥 Import', '🙋 Claims', '🛡️ Safety'];
 type Row = Record<string, any>;
 
 function Photos({ id }: { id: string }) {
@@ -17,6 +17,15 @@ function Photos({ id }: { id: string }) {
   }
   if (!urls) return <button onClick={show}>Show photos</button>;
   return <div>{urls.length === 0 ? 'No photos' : urls.map(u => <a key={u} href={u} target="_blank"><img src={u} alt="Shop photo" width={140} style={{ borderRadius: 12, marginRight: 8 }} /></a>)}</div>;
+}
+
+function Safety() {
+  const [list, setList] = useState<any[]>();
+  const load = async () => setList((await db().from('content_reports').select('id,kind,detail,created_at,business_id,businesses(name)').eq('resolved', false).order('id')).data ?? []);
+  return <div><button onClick={load}>Show open reports</button>{list?.length === 0 && <p>No open reports.</p>}
+    {list?.map(r => <div className="card row" key={r.id}><div><b>{r.businesses?.name} · {r.kind}</b><small>{r.detail}</small></div>
+      {r.kind === 'photo' && <button className="danger" onClick={async () => { if (confirm('Delete this photo?')) { await db().storage.from('shop-photos').remove([`${r.business_id}/${r.detail}`]); alert('Photo removed'); } }}>Delete photo</button>}
+      <button onClick={async () => { await db().from('content_reports').update({ resolved: true }).eq('id', r.id); await load(); }}>Resolved</button></div>)}</div>;
 }
 
 export default function Page() {
@@ -93,5 +102,6 @@ export default function Page() {
       {((tab === 3 && !data.reports.length) || (tab === 4 && !data.bookings.length)) && <p>Nothing here yet.</p>}
       {tab === 5 && <Import db={db()} done={load} />}
       {tab === 6 && <Claims db={db()} done={load} />}
+      {tab === 7 && <Safety />}
     </main></div>;
 }
